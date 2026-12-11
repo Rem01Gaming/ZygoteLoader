@@ -7,6 +7,7 @@ import com.android.build.api.variant.VariantOutput;
 import com.v7878.zygisk.gradle.tasks.ChecksumTask;
 import com.v7878.zygisk.gradle.tasks.CustomizeTask;
 import com.v7878.zygisk.gradle.tasks.PackagesTask;
+import com.v7878.zygisk.gradle.tasks.PatchModuleIdTask;
 import com.v7878.zygisk.gradle.tasks.PropertiesTask;
 
 import org.gradle.api.GradleException;
@@ -109,6 +110,18 @@ public final class ZygoteLoaderDecorator {
                 }
         );
 
+        var patchModuleId = project.getTasks().register(
+                computeTaskName("patchModuleId", variantName),
+                PatchModuleIdTask.class, task -> {
+                    task.getDestinationDirectory().set(
+                            buildDir.dir("generated/zygisk/" + variantName)
+                    );
+                    task.getModuleId().set(project.provider(extension::getId));
+                    task.getLibraries().from(apk.map(files -> files
+                            .matching(f -> f.include("lib/*/" + ZYGISK_LIB_NAME))));
+                }
+        );
+
         var mergeMagisk = project.getTasks().register(
                 computeTaskName("mergeMagisk", variantName),
                 Sync.class, task -> {
@@ -123,18 +136,13 @@ public final class ZygoteLoaderDecorator {
                     // dex files
                     task.from(apk, sp -> sp.include("classes*.dex"));
 
-                    // native libraries
+                    // zygisk library (module id patched in) is located in special place
+                    task.from(patchModuleId);
+
+                    // other native libraries
                     task.from(apk, sp -> {
                         sp.include("lib/*/*.so");
-                        sp.eachFile(file -> {
-                            String[] parts = file.getPath().split("/");
-                            String name = parts[2];
-                            // zygisk library is located in special place
-                            if (ZYGISK_LIB_NAME.equals(name)) {
-                                String abi = parts[1];
-                                file.setPath("zygisk/" + abi + ".so");
-                            }
-                        });
+                        sp.exclude("lib/*/" + ZYGISK_LIB_NAME);
                     });
 
                     // assets

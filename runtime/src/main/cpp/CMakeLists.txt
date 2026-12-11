@@ -20,8 +20,8 @@ set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${CXX_FLAGS}")
 set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} ${LINKER_FLAGS}")
 set(CMAKE_MODULE_LINKER_FLAGS "${CMAKE_MODULE_LINKER_FLAGS} ${LINKER_FLAGS}")
 
-add_library(zygisk_loader SHARED atexit.cpp main.cpp dex.cpp operators.cpp)
-target_link_libraries(zygisk_loader log)
+add_library(zygisk_loader SHARED atexit.cpp main.cpp dex.cpp client.cpp companion.cpp operators.cpp)
+target_link_libraries(zygisk_loader log dl)
 
 if (NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
     add_custom_command(TARGET zygisk_loader POST_BUILD COMMAND ${CMAKE_STRIP} --strip-all --keep-section=.note.gnu.property --remove-section=.comment "${CMAKE_LIBRARY_OUTPUT_DIRECTORY}/libzygisk_loader.so")

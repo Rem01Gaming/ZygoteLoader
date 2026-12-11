@@ -10,9 +10,10 @@ char *get_string_data(JNIEnv *env, jstring value) {
     return out;
 }
 
-jclass dex_load_and_init(JNIEnv *env, int module_dir,
+jclass dex_load_and_init(JNIEnv *env,
                          const char *package_name, const char *process_name,
-                         RAIILink<RAIIFile> *files, jsize dex_count) {
+                         const Payload *payload) {
+    const auto dex_count = (jsize) payload->dex_count;
 
     jclass c_class_loader = env->FindClass("java/lang/ClassLoader");
     fatal_assert(c_class_loader != nullptr);
@@ -49,12 +50,11 @@ jclass dex_load_and_init(JNIEnv *env, int module_dir,
 
     for (jsize i = 0; i < dex_count; i++) {
         auto o_buffer = env->NewDirectByteBuffer(
-                files->value->data,
-                files->value->length
+                payload->dex[i].data,
+                payload->dex[i].length
         );
         fatal_assert(o_buffer != nullptr);
         env->SetObjectArrayElement(o_buffers, i, o_buffer);
-        files = files->next;
     }
 
     auto o_dex_class_loader = env->NewObject(
@@ -85,20 +85,27 @@ jclass dex_load_and_init(JNIEnv *env, int module_dir,
     jmethodID m_load = env->GetStaticMethodID(
             c_entrypoint,
             "load",
-            "(Ljava/lang/String;Ljava/lang/String;I)Z"
+            "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;[B)Z"
     );
     fatal_assert(m_load != nullptr);
     jstring s_package_name = env->NewStringUTF(package_name);
     fatal_assert(s_package_name != nullptr);
     jstring s_process_name = env->NewStringUTF(process_name);
     fatal_assert(s_process_name != nullptr);
+    jstring s_module_dir = env->NewStringUTF(payload->module_dir);
+    fatal_assert(s_module_dir != nullptr);
+    jbyteArray a_props = env->NewByteArray((jsize) payload->props_len);
+    fatal_assert(a_props != nullptr);
+    env->SetByteArrayRegion(a_props, 0, (jsize) payload->props_len,
+                            (const jbyte *) payload->props);
 
     bool success = env->CallStaticBooleanMethod(
             c_entrypoint,
             m_load,
             s_package_name,
             s_process_name,
-            module_dir
+            s_module_dir,
+            a_props
     );
 
     return success ? c_entrypoint : nullptr;

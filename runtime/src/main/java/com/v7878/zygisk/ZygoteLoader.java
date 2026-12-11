@@ -45,11 +45,10 @@ public final class ZygoteLoader {
     /**
      * Retrieves the module's root path
      * <p>
-     * This path is dynamically resolved and is only valid prior to process specialization.
-     * After specialization, it becomes inaccessible due to SELinux policies
+     * This is the plain path reported by the root companion (for example
+     * {@code /data/adb/modules/<id>}).
      * <p>
-     * The path must be used immediately upon retrieval and should not be cached or stored for later use.
-     * Any attempt to access it after specialization will result in a security denial or runtime failure
+     * The value is only available until premain returns and must not be cached
      *
      * @return the module root path (without trailing slash), or null after specialization
      */

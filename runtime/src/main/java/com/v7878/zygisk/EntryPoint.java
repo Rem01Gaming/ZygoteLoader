@@ -10,7 +10,6 @@ import com.v7878.r8.annotations.DoNotShrink;
 import com.v7878.r8.annotations.DoNotShrinkType;
 
 import java.io.File;
-import java.nio.file.Files;
 import java.util.Map;
 
 import dalvik.system.BaseDexClassLoader;
@@ -29,14 +28,13 @@ final class EntryPoint {
 
     @DoNotObfuscate
     @DoNotShrink
-    private static boolean load(String packageName, String processName, int moduleDirFD) {
+    private static boolean load(String packageName, String processName,
+                                String moduleDirPath, byte[] propsData) {
         if (BuildConfig.DEBUG) {
             Log.d(TAG, "Loading in " + packageName);
         }
-        moduleDir = "/proc/self/fd/" + moduleDirFD;
+        moduleDir = moduleDirPath;
         try {
-            File props = new File(moduleDir, "module.prop");
-            byte[] propsData = Files.readAllBytes(props.toPath());
             return init(packageName, processName, new String(propsData, UTF_8));
         } catch (Throwable throwable) {
             Log.e(TAG, "load", throwable);

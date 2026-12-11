@@ -3,11 +3,16 @@
 #include "logger.hpp"
 #include "constants.hpp"
 #include "dex.hpp"
+#include "payload.hpp"
 #include "raii.hpp"
 
 #include <jni.h>
 
 #include <string.h> // NOLINT(*-deprecated-headers)
+#include <sys/stat.h>
+#include <sys/time.h>
+
+#define COMPANION_TIMEOUT_SEC 5
 
 void ZygoteLoaderModule::onLoad(zygisk::Api *_api, JNIEnv *_env) {
     api = _api;
@@ -19,7 +24,6 @@ void ZygoteLoaderModule::onLoad(zygisk::Api *_api, JNIEnv *_env) {
 
 const char *get_package_name(const char *data_dir, const char *process_name) {
     struct stat st; // NOLINT(*-pro-type-member-init)
-    // check data dir is accessible for current uid
     if (stat(data_dir, &st) == -1) {
         LOGD("skip injecting into %s - failed to stat data directory", process_name);
         return nullptr;
@@ -50,8 +54,7 @@ void ZygoteLoaderModule::preAppSpecialize(zygisk::AppSpecializeArgs *args) {
         return;
     }
 
-    RAIIFD module_dir = api->getModuleDir(); // keep alive during preSpecialize
-    tryLoadDex(module_dir, package_name, process_name);
+    tryLoadDex(package_name, process_name);
     callJavaPreSpecialize();
 }
 
@@ -60,8 +63,7 @@ void ZygoteLoaderModule::postAppSpecialize(const zygisk::AppSpecializeArgs *args
 }
 
 void ZygoteLoaderModule::preServerSpecialize(zygisk::ServerSpecializeArgs *args) {
-    RAIIFD module_dir = api->getModuleDir(); // keep alive during preSpecialize
-    tryLoadDex(module_dir, PACKAGE_SYSTEM_SERVER, PROCESS_SYSTEM_SERVER);
+    tryLoadDex(PACKAGE_SYSTEM_SERVER, PROCESS_SYSTEM_SERVER);
     callJavaPreSpecialize();
 }
 
@@ -69,62 +71,31 @@ void ZygoteLoaderModule::postServerSpecialize(const zygisk::ServerSpecializeArgs
     callJavaPostSpecialize();
 }
 
-bool testPackage(int packages_dir, const char *name) {
-    return faccessat(packages_dir, name, F_OK, 0) == 0;
-}
-
-bool shouldEnable(int module_dir, const char *package_name) {
-    RAIIFD<true> packages_dir = openat(module_dir, "packages", O_PATH | O_DIRECTORY);
-    if (!packages_dir.isValid()) return false;
-    return testPackage(packages_dir, package_name) ^
-           testPackage(packages_dir, ALL_PACKAGES);
-}
-
-template<typename F>
-jsize open_files(int dirfd, RAIILink<RAIIFile> *files, F filter = [](auto) { return true; }) {
-    RAIILink<RAIIFile> *current = files;
-    RAIILink<RAIIFile> *prev = nullptr;
-
-    RAIIDir dir(dirfd);
-    struct dirent64 *entry;
-    jsize count = 0;
-    while ((entry = readdir64(dir)) != nullptr) {
-        if (entry->d_type == DT_REG && filter(entry->d_name)) {
-            if (prev != nullptr) {
-                current = new RAIILink<RAIIFile>();
-                prev->next = current;
-            }
-
-            fatal_assert(current != nullptr); // always true
-            current->value = new RAIIFile(dirfd, entry->d_name);
-
-            prev = current;
-            current = nullptr;
-            count++;
-        }
+void ZygoteLoaderModule::tryLoadDex(const char *package_name, const char *process_name) {
+    RAIIFD<true> sock = api->connectCompanion();
+    if (!sock.isValid()) {
+        LOGI("skip injecting into %s - companion is not available", package_name);
+        return;
     }
-    return count;
-}
 
-void ZygoteLoaderModule::tryLoadDex(
-        int module_dir, const char *package_name, const char *process_name) {
-    if (!shouldEnable(module_dir, package_name)) {
+    struct timeval tv = {COMPANION_TIMEOUT_SEC, 0};
+    setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+
+    Payload payload;
+    int status = fetch_payload(sock, package_name, &payload);
+    if (status == ZL_STATUS_DISABLED) {
+        return;
+    }
+    if (status != ZL_STATUS_OK) {
+        LOGI("skip injecting into %s - companion request failed", package_name);
         return;
     }
 
     LOGD("Loading in %s", package_name);
 
-    RAIILink<RAIIFile> files;
-    jsize count = open_files(module_dir, &files, [](const char *name) {
-        return strncmp(name, "classes", 7) == 0 && strstr(name, ".dex") != nullptr;
-    });
-
     entrypoint = (jclass) env->NewGlobalRef(
-            dex_load_and_init(
-                    env, module_dir,
-                    package_name, process_name,
-                    &files, count
-            )
+            dex_load_and_init(env, package_name, process_name, &payload)
     );
 }
 
