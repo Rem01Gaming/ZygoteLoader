@@ -9,7 +9,6 @@
 #include <jni.h>
 
 #include <string.h> // NOLINT(*-deprecated-headers)
-#include <sys/stat.h>
 #include <sys/time.h>
 
 #define COMPANION_TIMEOUT_SEC 5
@@ -22,22 +21,9 @@ void ZygoteLoaderModule::onLoad(zygisk::Api *_api, JNIEnv *_env) {
     api->setOption(zygisk::DLCLOSE_MODULE_LIBRARY);
 }
 
-const char *get_package_name(const char *data_dir, const char *process_name) {
-    struct stat st; // NOLINT(*-pro-type-member-init)
-    if (stat(data_dir, &st) == -1) {
-        LOGD("skip injecting into %s - failed to stat data directory", process_name);
-        return nullptr;
-    }
+const char *get_package_name(const char *data_dir) {
     const char *last_slash = strrchr(data_dir, '/');
-    const char *package_name;
-    if (last_slash != nullptr) {
-        package_name = last_slash + 1;
-        LOGD("Package name: %s for process: %s", package_name, process_name);
-    } else {
-        LOGD("Failed to parse package name from app_data_dir: %s", data_dir);
-        return nullptr;
-    }
-    return package_name;
+    return last_slash != nullptr && last_slash[1] != '\0' ? last_slash + 1 : nullptr;
 }
 
 void ZygoteLoaderModule::preAppSpecialize(zygisk::AppSpecializeArgs *args) {
@@ -49,7 +35,7 @@ void ZygoteLoaderModule::preAppSpecialize(zygisk::AppSpecializeArgs *args) {
         return;
     }
 
-    const char *package_name = get_package_name(data_dir, process_name);
+    const char *package_name = get_package_name(data_dir);
     if (!package_name) {
         return;
     }
